@@ -3,6 +3,7 @@ layer: entity
 tags: [enemy]
 components:
   transform:
+    scale: 2
     x: 320
     y: 150
   sprite: { icon: dummy, state: idle, anchor: [0.5, 0.5] }
