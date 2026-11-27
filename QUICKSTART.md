@@ -224,6 +224,20 @@ icon.Draw(screen, x, y, scaleX, scaleY, 0)
 The path is the directory (relative to the `assetfs` root) holding the
 `.png`/`.json` pair; pass it in full as above.
 
+### Generating font atlases
+
+Run `go run ./cmd/fontgen -fonts <ttf-dir> -output <atlas-dir>` from this
+repository. `-size` sets the point size (default `32`) and `-dpi` sets the
+rasterization DPI (default `288`). Both affect glyph dimensions and advances.
+Each run replaces the generated PNG/JSON pair for every input TTF.
+
+The output directory contains one subdirectory per font. Point `text.FontRoot`
+at the output directory relative to `assetfs`, and use the TTF basename as
+`TextStyle.FontName`. Atlases contain the font's supported Basic Latin,
+Latin-1 Supplement, Latin Extended-A and Cyrillic glyphs. If you regenerate an
+atlas at a different resolution, review any pixel-based `FontHeight` and
+`CharWidths` overrides in its text styles.
+
 ## 5. Component entities and prototypes
 
 An entity is a container for components. Components are registered by name;

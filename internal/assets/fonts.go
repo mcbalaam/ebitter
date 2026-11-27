@@ -6,19 +6,20 @@ package assets
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"unicode"
 
-	"github.com/golang/freetype"
 	"github.com/golang/freetype/truetype"
+	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -79,27 +80,18 @@ type GlyphFrame struct {
 	Y       int
 	Width   int
 	Height  int
-	OffsetY int
 	Advance int
-	Image   image.Image
+	// Image bounds are relative to the glyph's baseline before packing.
+	Image image.Image
 }
 
-func alreadyProcessed(dir, name string) bool {
-	png := filepath.Join(dir, name+".png")
-	json := filepath.Join(dir, name+".json")
-	if _, err := os.Stat(png); os.IsNotExist(err) {
-		return false
+// ProcessFonts rebuilds the spritesheet for each TTF in inputDir at the given
+// point size and DPI, writing PNG and Aseprite-style JSON files to outputDir.
+func ProcessFonts(inputDir, outputDir string, sizePt, dpi float64) error {
+	pixelsPerEm := sizePt * dpi / 72
+	if !(sizePt > 0 && dpi > 0 && pixelsPerEm > 0) || math.IsInf(pixelsPerEm, 0) {
+		return fmt.Errorf("font size and DPI must be positive and finite")
 	}
-	if _, err := os.Stat(json); os.IsNotExist(err) {
-		return false
-	}
-	return true
-}
-
-// ProcessFonts converts every TTF in inputDir to an Aseprite-style spritesheet
-// in outputDir. Paths are supplied by the caller so this library utility has no
-// dependency on a particular game's asset layout.
-func ProcessFonts(inputDir, outputDir string) error {
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
 		return err
 	}
@@ -109,53 +101,46 @@ func ProcessFonts(inputDir, outputDir string) error {
 	}
 
 	var wg sync.WaitGroup
-	maxWorkers := 4
+	const maxWorkers = 4
 	sem := make(chan struct{}, maxWorkers)
+	errs := make([]error, len(files))
+	seen := make(map[string]bool)
 
-	for _, file := range files {
-		if file.IsDir() || !strings.HasSuffix(strings.ToLower(file.Name()), ".ttf") {
+	for i, file := range files {
+		ext := filepath.Ext(file.Name())
+		if file.IsDir() || !strings.EqualFold(ext, ".ttf") {
 			continue
 		}
 
 		fontPath := filepath.Join(inputDir, file.Name())
-		fontName := strings.TrimSuffix(file.Name(), ".ttf")
+		fontName := strings.TrimSuffix(file.Name(), ext)
 		fontOutputDir := filepath.Join(outputDir, fontName)
 
-		if alreadyProcessed(fontOutputDir, fontName) {
-			fmt.Printf("Font already processed: %s (skipping)\n", fontName)
+		if seen[fontName] {
+			errs[i] = fmt.Errorf("duplicate font name %q", fontName)
 			continue
 		}
+		seen[fontName] = true
 
-		wg.Add(1)
 		sem <- struct{}{}
 
-		go func(fileName, path, name, outDir string) {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
 
-			fmt.Printf("Preprocessing font: %s...\n", fileName)
-
-			os.MkdirAll(outDir, 0755)
-
-			if err := processTTFFont(path, name, outDir); err != nil {
-				fmt.Printf("Error processing %s: %v\n", fileName, err)
+			fmt.Printf("Preprocessing font: %s...\n", file.Name())
+			if err := processTTFFont(fontPath, fontName, fontOutputDir, sizePt, dpi); err != nil {
+				errs[i] = fmt.Errorf("process font %q: %w", file.Name(), err)
 				return
 			}
-
-			fmt.Printf("Font processed: %s\n", name)
-		}(file.Name(), fontPath, fontName, fontOutputDir)
+			fmt.Printf("Font processed: %s\n", fontName)
+		})
 	}
 
 	wg.Wait()
-	return nil
+	return errors.Join(errs...)
 }
 
-const (
-	FontSizePt = 32.0
-	TargetDPI  = 288.0
-)
-
-func processTTFFont(fontPath, fontName, outputDir string) error {
+func processTTFFont(fontPath, fontName, outputDir string, sizePt, dpi float64) error {
 	fontData, err := os.ReadFile(fontPath)
 	if err != nil {
 		return err
@@ -166,32 +151,39 @@ func processTTFFont(fontPath, fontName, outputDir string) error {
 		return err
 	}
 
-	fontSize := float64(FontSizePt)
+	face := truetype.NewFace(ttfFont, &truetype.Options{
+		Size: sizePt, DPI: dpi,
+		GlyphCacheEntries: 1, // Each glyph is rasterized once.
+	})
+	defer face.Close()
 
-	scale := TargetDPI / 72.0
+	metrics := face.Metrics()
+	top, bottom := -metrics.Ascent.Ceil(), metrics.Descent.Ceil()
+	var glyphFrames []GlyphFrame
 
-	fontHeight := int(fontSize * scale * 1.4)
-	baseline := int(fontSize * scale * 1.1)
-
-	glyphFrames := []GlyphFrame{}
-
-	ranges := []struct{ start, end int }{
-		{32, 126},        // ASCII
-		{0x0100, 0x017F}, // latin extended
-		{0x0400, 0x044F}, // cyrillic
+	ranges := [...]struct{ start, end rune }{
+		{0x0020, 0x007E}, // Basic Latin, excluding controls
+		{0x00A0, 0x017F}, // Latin-1 Supplement and Latin Extended-A
+		{0x0400, 0x04FF}, // Cyrillic
 	}
 
 	for _, r := range ranges {
-		for i := r.start; i <= r.end; i++ {
-			img, advance, err := renderGlyph(ttfFont, rune(i), fontSize, TargetDPI, fontHeight, baseline)
-			if err != nil || img == nil {
+		for ch := r.start; ch <= r.end; ch++ {
+			if ttfFont.Index(ch) == 0 {
+				continue // Do not export the font's .notdef glyph under this rune.
+			}
+			img, advance, err := renderGlyph(face, ch)
+			if err != nil {
+				return err
+			}
+			if img == nil {
 				continue
 			}
-
+			bounds := img.Bounds()
+			top, bottom = min(top, bounds.Min.Y), max(bottom, bounds.Max.Y)
 			glyphFrames = append(glyphFrames, GlyphFrame{
-				Index:   i,
-				Width:   img.Bounds().Dx(),
-				Height:  fontHeight,
+				Index:   int(ch),
+				Width:   bounds.Dx(),
 				Advance: advance,
 				Image:   img,
 			})
@@ -202,162 +194,93 @@ func processTTFFont(fontPath, fontName, outputDir string) error {
 		return fmt.Errorf("no glyphs found")
 	}
 
-	spriteImg, frames := arrangeGlyphs(glyphFrames)
+	spriteImg := arrangeGlyphs(glyphFrames, top, bottom)
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		return err
+	}
 
 	pngPath := filepath.Join(outputDir, fontName+".png")
 	pngFile, err := os.Create(pngPath)
 	if err != nil {
 		return err
 	}
-	defer pngFile.Close()
-
 	err = png.Encode(pngFile, spriteImg)
-	if err != nil {
+	if err := errors.Join(err, pngFile.Close()); err != nil {
 		return err
 	}
 
-	config := generateConfig(fontName, frames)
+	config := generateConfig(fontName, glyphFrames, spriteImg.Bounds().Size())
 
 	jsonPath := filepath.Join(outputDir, fontName+".json")
 	jsonFile, err := os.Create(jsonPath)
 	if err != nil {
 		return err
 	}
-	defer jsonFile.Close()
-
 	encoder := json.NewEncoder(jsonFile)
 	encoder.SetIndent("", "  ")
-	err = encoder.Encode(config)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return errors.Join(encoder.Encode(config), jsonFile.Close())
 }
 
-func renderGlyph(ttfFont *truetype.Font, ch rune, fontSize float64, dpi float64, fontHeight int, ascent int) (image.Image, int, error) {
-	canvasWidth := int(fontSize * 4)
-	img := image.NewRGBA(image.Rect(0, 0, canvasWidth, fontHeight))
-	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{0, 0, 0, 0}), image.Point{}, draw.Src)
-
-	c := freetype.NewContext()
-	c.SetDPI(dpi)
-	c.SetFont(ttfFont)
-	c.SetFontSize(24)
-	c.SetClip(img.Bounds())
-	c.SetDst(img)
-	c.SetSrc(image.NewUniform(color.White))
-
-	startX := 10
-	pt := fixed.Point26_6{X: fixed.Int26_6(startX * 64), Y: fixed.Int26_6(ascent * 64)}
-
-	pen, err := c.DrawString(string(ch), pt)
-	if err != nil {
-		return nil, 0, err
-	}
-	advance := int((pen.X - pt.X) / 64)
-	if advance < 0 {
-		advance = 0
+func renderGlyph(face font.Face, ch rune) (image.Image, int, error) {
+	bounds, mask, maskOrigin, advance, ok := face.Glyph(fixed.Point26_6{}, ch)
+	if !ok {
+		return nil, 0, fmt.Errorf("rasterize glyph %U", ch)
 	}
 
-	bounds := img.Bounds()
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			_, _, _, a := img.At(x, y).RGBA()
-			if a >= 32768 {
-				img.SetRGBA(x, y, color.RGBA{255, 255, 255, 255})
-			} else {
-				img.SetRGBA(x, y, color.RGBA{0, 0, 0, 0})
+	img := image.NewAlpha(bounds)
+	minX, maxX := bounds.Max.X, bounds.Min.X
+	for y := range bounds.Dy() {
+		row := img.Pix[y*img.Stride:][:bounds.Dx()]
+		for x := range row {
+			_, _, _, alpha := mask.At(maskOrigin.X+x, maskOrigin.Y+y).RGBA()
+			// Keep the atlas binary for pixel-art fonts.
+			if alpha >= 0x8000 {
+				row[x] = 0xff
+				minX = min(minX, bounds.Min.X+x)
+				maxX = max(maxX, bounds.Min.X+x+1)
 			}
 		}
 	}
-
-	minX, maxX := canvasWidth, 0
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			_, _, _, a := img.At(x, y).RGBA()
-			if a > 0 {
-				if x < minX {
-					minX = x
-				}
-				if x > maxX {
-					maxX = x
-				}
-			}
+	if minX >= maxX {
+		if unicode.IsSpace(ch) {
+			return image.NewAlpha(image.Rect(0, 0, 1, 0)), advance.Round(), nil
 		}
+		return nil, 0, nil
 	}
-
-	if minX == canvasWidth {
-		if !unicode.IsSpace(ch) {
-			return nil, 0, nil
-		}
-		emptyImg := image.NewRGBA(image.Rect(0, 0, 1, fontHeight))
-		return emptyImg, advance, nil
-	}
-
-	croppedBounds := image.Rect(minX, 0, maxX+1, fontHeight)
-	croppedImg := image.NewRGBA(image.Rect(0, 0, croppedBounds.Dx(), croppedBounds.Dy()))
-	draw.Draw(croppedImg, croppedImg.Bounds(), img, croppedBounds.Min, draw.Src)
-
-	return croppedImg, advance, nil
+	return img.SubImage(image.Rect(minX, bounds.Min.Y, maxX, bounds.Max.Y)), advance.Round(), nil
 }
 
-func arrangeGlyphs(glyphFrames []GlyphFrame) (image.Image, []GlyphFrame) {
-	cols := 16
+func arrangeGlyphs(glyphFrames []GlyphFrame, top, bottom int) *image.RGBA {
+	const (
+		maxColumns = 16
+		padding    = 1
+	)
+	cols := min(maxColumns, len(glyphFrames))
 	rows := (len(glyphFrames) + cols - 1) / cols
 
 	maxWidth := 0
-	maxHeight := 0
-
 	for _, gf := range glyphFrames {
-		if gf.Width > maxWidth {
-			maxWidth = gf.Width
-		}
-		if gf.Height > maxHeight {
-			maxHeight = gf.Height
-		}
+		maxWidth = max(maxWidth, gf.Width)
 	}
+	lineHeight := bottom - top
+	cellWidth, cellHeight := maxWidth+2*padding, lineHeight+2*padding
+	sprite := image.NewRGBA(image.Rect(0, 0, cols*cellWidth, rows*cellHeight))
+	for i := range glyphFrames {
+		gf := &glyphFrames[i]
+		gf.X = i%cols*cellWidth + padding
+		gf.Y = i/cols*cellHeight + padding
+		gf.Height = lineHeight
 
-	cellWidth := maxWidth + 2
-	cellHeight := maxHeight + 2
-
-	spriteWidth := cols * cellWidth
-	spriteHeight := rows * cellHeight
-
-	spriteImg := image.NewRGBA(image.Rect(0, 0, spriteWidth, spriteHeight))
-	draw.Draw(spriteImg, spriteImg.Bounds(), image.NewUniform(color.RGBA{0, 0, 0, 0}), image.Point{}, draw.Src)
-
-	frames := make([]GlyphFrame, len(glyphFrames))
-	for i, gf := range glyphFrames {
-		col := i % cols
-		row := i / cols
-
-		cellX := col * cellWidth
-		cellY := row * cellHeight
-
-		drawX := cellX + 1
-		drawY := cellY + 1
-
-		draw.Draw(spriteImg, image.Rect(drawX, drawY, drawX+gf.Width, drawY+gf.Height),
-			gf.Image, image.Point{}, draw.Over)
-
-		frames[i] = GlyphFrame{
-			Index:   gf.Index,
-			X:       drawX,
-			Y:       drawY,
-			Width:   gf.Width,
-			Height:  gf.Height,
-			Advance: gf.Advance,
-			Image:   gf.Image,
-		}
+		ink := gf.Image.Bounds()
+		dst := ink.Add(image.Pt(gf.X-ink.Min.X, gf.Y-top))
+		draw.Draw(sprite, dst, gf.Image, ink.Min, draw.Src)
 	}
-
-	return spriteImg, frames
+	return sprite
 }
 
-func generateConfig(fontName string, frames []GlyphFrame) SpriteSheet {
+func generateConfig(fontName string, frames []GlyphFrame, size image.Point) SpriteSheet {
 	config := SpriteSheet{
-		Frames: make(map[string]FrameData),
+		Frames: make(map[string]FrameData, len(frames)),
 	}
 
 	for i, frame := range frames {
@@ -402,18 +325,8 @@ func generateConfig(fontName string, frames []GlyphFrame) SpriteSheet {
 	config.Meta.Image = fontName + ".png"
 	config.Meta.Format = "RGBA8888"
 
-	maxX, maxY := 0, 0
-	for _, frame := range frames {
-		if frame.X+frame.Width > maxX {
-			maxX = frame.X + frame.Width
-		}
-		if frame.Y+frame.Height > maxY {
-			maxY = frame.Y + frame.Height
-		}
-	}
-
-	config.Meta.Size.W = maxX
-	config.Meta.Size.H = maxY
+	config.Meta.Size.W = size.X
+	config.Meta.Size.H = size.Y
 	config.Meta.Scale = "1"
 	config.Meta.Layers = []interface{}{
 		map[string]interface{}{

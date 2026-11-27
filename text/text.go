@@ -135,6 +135,29 @@ func loadFont(fontName string) *render.AnimatedIcon {
 	return icon
 }
 
+// Fonts are shared by text displays. Read glyph frames without changing the
+// current animation state; missing runes must not reuse the previous frame.
+func glyphFrame(font *render.AnimatedIcon, char string) *render.Frame {
+	if font == nil {
+		return nil
+	}
+	state := font.IconStates[char]
+	if state == nil || len(state.Frames) == 0 {
+		return nil
+	}
+	return &state.Frames[0]
+}
+
+func glyphAdvance(frame *render.Frame) float64 {
+	if frame == nil {
+		return 0
+	}
+	if frame.Advance > 0 {
+		return frame.Advance
+	}
+	return float64(frame.Image.Bounds().Dx())
+}
+
 func (t *TextDisplay) revealAll() {
 	for _, cmd := range t.Commands {
 		if cmd.Type == CmdChar {
@@ -169,12 +192,7 @@ func (t *TextDisplay) revealChar(cmd DialogueCommand) {
 	if !t.skipSound && t.CharSound != "" && t.SoundPlayer != nil {
 		t.playCharSound()
 	}
-	font := loadFont(t.textStr.Style.FontName)
-	if font == nil {
-		return
-	}
-	font.SetIconState(cmd.Char)
-	frame := font.CurrentState.CurrentFrameRef
+	frame := glyphFrame(loadFont(t.textStr.Style.FontName), cmd.Char)
 	if frame == nil {
 		return
 	}

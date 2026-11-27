@@ -52,6 +52,13 @@ func (p *TextParser) Parse() []DialogueCommand {
 	}
 	curDelay := p.Delay
 
+	spaceWidth := glyphAdvance(glyphFrame(p.Font, " "))
+	if spaceWidth == 0 {
+		spaceWidth = 20
+	} else if override := p.CharWidth[" "]; override != 0 {
+		spaceWidth = float64(override)
+	}
+
 	i := 0
 	for i < len(runes) {
 		if runes[i] == '$' && i+1 < len(runes) {
@@ -108,19 +115,12 @@ func (p *TextParser) Parse() []DialogueCommand {
 		}
 
 		char := string(runes[i])
-		charWidth := p.CharWidth[char]
-		if charWidth == 0 && p.Font != nil {
-			if err := p.Font.SetIconState(char); err == nil && p.Font.CurrentState.CurrentFrameRef != nil {
-				fr := p.Font.CurrentState.CurrentFrameRef
-				if fr.Advance > 0 {
-					charWidth = int(fr.Advance)
-				} else if w := fr.Image.Bounds().Dx(); w > 0 {
-					charWidth = w
-				}
-			}
+		charWidth := float64(p.CharWidth[char])
+		if charWidth == 0 {
+			charWidth = glyphAdvance(glyphFrame(p.Font, char))
 		}
 		if charWidth == 0 {
-			charWidth = 20
+			charWidth = spaceWidth
 		}
 
 		cmds = append(cmds, DialogueCommand{
@@ -137,7 +137,7 @@ func (p *TextParser) Parse() []DialogueCommand {
 		if spacing == 0 {
 			spacing = 2
 		}
-		curX += (float64(charWidth) + spacing) * p.ScaleX
+		curX += (charWidth + spacing) * p.ScaleX
 		i++
 	}
 

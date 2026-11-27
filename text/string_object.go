@@ -1,14 +1,12 @@
 package text
 
 import (
-	"path"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/mcbalaam/ebitter/queues"
-	"github.com/mcbalaam/ebitter/render"
 )
 
 var textStringFontCache sync.Map
@@ -25,7 +23,6 @@ type TextString struct {
 	UpdateFunc func(ts *TextString, dt time.Duration)
 	Queues     *queues.QueueSet
 
-	font        *render.AnimatedIcon
 	image       *ebiten.Image
 	totalWidth  float64
 	totalHeight float64
@@ -68,7 +65,6 @@ func (ts *TextString) Destroy() {
 	ts.mu.Lock()
 	ts.destroyed = true
 	ts.Visible = false
-	ts.font = nil
 	ts.mu.Unlock()
 	q := ts.queueSet()
 	q.Draw.Unschedule(ts)
@@ -101,39 +97,15 @@ func (ts *TextString) ensureFont() {
 		return
 	}
 
-	fontName := ts.Style.FontName
-	if cached, ok := textStringFontCache.Load(fontName); ok {
-		ts.font = cached.(*render.AnimatedIcon)
-	} else {
-		font, err := render.NewAnimatedIconFromPath(path.Join(FontRoot, fontName), " ")
-		if err != nil {
-			return
-		}
-		textStringFontCache.Store(fontName, font)
-		ts.font = font
+	font := loadFont(ts.Style.FontName)
+	if font == nil {
+		return
 	}
 
 	charSpacing := ts.Style.CharSpacing
 	lineH := ts.Style.FontHeight + ts.Style.LineSpacing
 
-	defaultCharWidth := ts.font.CurrentState.CurrentFrameRef.Image.Bounds().Dx()
-
-	glyphAdvance := func(font *render.AnimatedIcon, char string, fallback int) int {
-		if err := font.SetIconState(char); err != nil {
-			return fallback
-		}
-		fr := font.CurrentState.CurrentFrameRef
-		if fr == nil {
-			return fallback
-		}
-		if fr.Advance > 0 {
-			return int(fr.Advance)
-		}
-		if w := fr.Image.Bounds().Dx(); w > 0 {
-			return w
-		}
-		return fallback
-	}
+	spaceWidth := glyphAdvance(glyphFrame(font, " "))
 
 	lines := strings.Split(ts.Text, "\n")
 	cx := 0.0
@@ -153,14 +125,12 @@ func (ts *TextString) ensureFont() {
 			cx = 0
 		}
 		for _, r := range line {
-			char := string(r)
-			ts.font.SetIconState(char)
-			frame := ts.font.CurrentState.CurrentFrameRef
+			frame := glyphFrame(font, string(r))
 			if frame == nil {
-				cx += float64(defaultCharWidth) + charSpacing
+				cx += spaceWidth + charSpacing
 				continue
 			}
-			w := float64(glyphAdvance(ts.font, char, defaultCharWidth))
+			w := glyphAdvance(frame)
 			h := frame.Image.Bounds().Dy()
 			if h > maxH {
 				maxH = h
