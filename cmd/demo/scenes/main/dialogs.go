@@ -24,7 +24,7 @@ var demoDialogs = map[string]demoDialog{
 
 const sndText = "snd_text"
 const (
-	sndEnemyText = "snd_text2"
+	sndEnemyText = "snd_text3"
 	sndSqueak    = "snd_squeak"
 	sndSelect    = "snd_select"
 )
@@ -36,7 +36,7 @@ func initDialogAudio(dialog *text.DialogManager) error {
 	}
 	for path, name := range map[string]string{
 		"media/sound/snd_text.ogg":   sndText,
-		"media/sound/snd_text2.ogg":  sndEnemyText,
+		"media/sound/snd_text3.ogg":  sndEnemyText,
 		"media/sound/snd_squeak.ogg": sndSqueak,
 		"media/sound/snd_select.ogg": sndSelect,
 	} {
@@ -46,6 +46,7 @@ func initDialogAudio(dialog *text.DialogManager) error {
 	}
 	dialog.SoundPlayer = player
 	dialog.CharSoundVolume = 0.25
+	dialog.CharSoundEvery = 2
 	dialog.CharPitchMin = 1.0
 	dialog.CharPitchMax = 1.0
 	return nil

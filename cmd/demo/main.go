@@ -32,6 +32,9 @@ type Game struct {
 func (g *Game) Update() error {
 	g.sm.Update(time.Second / 60)
 	queues.DefaultDeleteQueue.Execute()
+	if active, ok := g.sm.Top().(interface{ Err() error }); ok {
+		return active.Err()
+	}
 	return nil
 }
 

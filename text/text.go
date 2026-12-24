@@ -57,16 +57,20 @@ type TextDisplay struct {
 	CharSound  string
 	// CharSoundVolume is the playback volume of CharSound. Values <= 0 use 0.5.
 	CharSoundVolume float64
+	// CharSoundEvery plays on the first character, then every N characters.
+	// Values <= 1 play on every character. Cadence resets for each fragment.
+	CharSoundEvery int
 	// CharPitchMin/Max bound a random pitch multiplier applied to each
 	// character sound. When CharPitchMax <= CharPitchMin (or Min <= 0) the
 	// sound plays at its original pitch.
-	CharPitchMin float64
-	CharPitchMax float64
-	SoundPlayer  *sound.SoundPlayer
-	elapsed      float64
-	waiting      bool
-	skipSound    bool
-	revealedAll  bool
+	CharPitchMin  float64
+	CharPitchMax  float64
+	SoundPlayer   *sound.SoundPlayer
+	elapsed       float64
+	waiting       bool
+	skipSound     bool
+	revealedAll   bool
+	charSoundSkip int
 }
 
 // NewTextDisplay parses text into a timed reveal command list and schedules
@@ -109,8 +113,7 @@ func NewTextDisplayOn(text string, style TextStyle, q *queues.QueueSet) *TextDis
 	td.Commands = parser.Parse()
 
 	if style.Instant {
-		td.skipSound = true
-		td.revealAll()
+		td.ShowAll()
 	}
 
 	if q == nil {
@@ -158,19 +161,16 @@ func glyphAdvance(frame *render.Frame) float64 {
 	return float64(frame.Image.Bounds().Dx())
 }
 
-func (t *TextDisplay) revealAll() {
-	for _, cmd := range t.Commands {
-		if cmd.Type == CmdChar {
-			t.revealChar(cmd)
-		}
+func (t *TextDisplay) shouldPlayCharSound() bool {
+	if t.skipSound || t.CharSound == "" || t.SoundPlayer == nil {
+		return false
 	}
-	t.revealedAll = true
-	t.IsComplete = true
-}
-
-func (t *TextDisplay) skipAll() {
-	t.elapsed = 1e6
-	t.Advance()
+	if t.charSoundSkip > 0 {
+		t.charSoundSkip--
+		return false
+	}
+	t.charSoundSkip = max(t.CharSoundEvery, 1) - 1
+	return true
 }
 
 // playCharSound plays the per-character typing sound, optionally with a random
@@ -189,7 +189,7 @@ func (t *TextDisplay) playCharSound() {
 }
 
 func (t *TextDisplay) revealChar(cmd DialogueCommand) {
-	if !t.skipSound && t.CharSound != "" && t.SoundPlayer != nil {
+	if t.shouldPlayCharSound() {
 		t.playCharSound()
 	}
 	frame := glyphFrame(loadFont(t.textStr.Style.FontName), cmd.Char)
@@ -207,6 +207,9 @@ func (t *TextDisplay) revealChar(cmd DialogueCommand) {
 	t.Displayed = append(t.Displayed, glyph)
 }
 
+// ShowAll reveals only the current fragment. Automatic end commands retain
+// their absolute authored deadlines, including any remaining typing and $p
+// time; revealing early never jumps into a later fragment.
 func (t *TextDisplay) ShowAll() {
 	if t.IsComplete || t.revealedAll {
 		return
@@ -214,9 +217,8 @@ func (t *TextDisplay) ShowAll() {
 	t.skipSound = true
 	for t.CmdIndex < len(t.Commands) {
 		cmd := t.Commands[t.CmdIndex]
-		if cmd.Type == CmdEnd || cmd.Type == CmdEndNoWait {
-			t.CmdIndex++
-			continue
+		if cmd.Type == CmdEnd || cmd.Type == CmdEndNoWait || cmd.Type == CmdWait {
+			break
 		}
 		if cmd.Type == CmdChar {
 			t.revealChar(cmd)
@@ -225,30 +227,71 @@ func (t *TextDisplay) ShowAll() {
 	}
 	t.skipSound = false
 	t.revealedAll = true
-	t.waiting = false
+	t.waiting = t.Automatic() || (t.CmdIndex < len(t.Commands) && t.Commands[t.CmdIndex].Type == CmdWait)
 }
 
+// Unskippable reports the policy of the current fragment, even before its
+// first character has been updated.
+func (t *TextDisplay) Unskippable() bool {
+	if len(t.Commands) == 0 {
+		return false
+	}
+	i := t.CmdIndex
+	if i >= len(t.Commands) {
+		i = len(t.Commands) - 1
+	}
+	return t.Commands[i].Unskippable
+}
+
+// Automatic reports whether an authored $e or $f terminates this fragment.
+func (t *TextDisplay) Automatic() bool {
+	if len(t.Commands) == 0 {
+		return false
+	}
+	i := t.CmdIndex
+	if i >= len(t.Commands) {
+		i = len(t.Commands) - 1
+	}
+	return t.Commands[i].Automatic
+}
+
+func (t *TextDisplay) complete() {
+	t.Displayed = t.Displayed[:0]
+	t.IsComplete = true
+	t.revealedAll = true
+	t.waiting = false
+	if t.OnComplete != nil {
+		t.OnComplete()
+	}
+}
+
+// Advance accepts manual confirmation. It returns true only when the entire
+// request finishes; crossing an internal $w leaves the next fragment untyped.
 func (t *TextDisplay) Advance() bool {
 	if t.IsComplete {
 		return true
 	}
-	if !t.revealedAll {
+	if !t.revealedAll || t.Automatic() {
 		return false
 	}
-	t.Displayed = t.Displayed[:0]
-	t.IsComplete = true
-	if t.OnComplete != nil {
-		t.OnComplete()
+	if t.CmdIndex < len(t.Commands) && t.Commands[t.CmdIndex].Type == CmdWait {
+		// Discard time spent waiting for input, and skip any remaining typing
+		// delay when this fragment was revealed instantly with X.
+		t.elapsed = t.Commands[t.CmdIndex].TriggerAt
+		t.CmdIndex++
+		t.Displayed = t.Displayed[:0]
+		t.revealedAll, t.waiting = false, false
+		t.charSoundSkip = 0
+		if t.CmdIndex < len(t.Commands) {
+			return false
+		}
 	}
+	t.complete()
 	return true
 }
 
 func (t *TextDisplay) Update(deltaTime time.Duration) {
-	if t.IsComplete {
-		return
-	}
-
-	if t.revealedAll || t.waiting {
+	if t.IsComplete || (t.revealedAll && !t.Automatic()) {
 		return
 	}
 
@@ -257,35 +300,39 @@ func (t *TextDisplay) Update(deltaTime time.Duration) {
 	for t.CmdIndex < len(t.Commands) {
 		cmd := t.Commands[t.CmdIndex]
 		if cmd.TriggerAt > t.elapsed {
+			t.waiting = cmd.Type == CmdEnd || cmd.Type == CmdEndNoWait
+			t.revealedAll = t.waiting
 			break
+		}
+
+		if cmd.Type == CmdWait {
+			t.revealedAll, t.waiting = true, true
+			return
 		}
 
 		if cmd.Type == CmdEnd {
 			t.CmdIndex++
+			t.Displayed = t.Displayed[:0]
+			t.revealedAll = false
+			t.waiting = false
+			t.charSoundSkip = 0
 			if t.CmdIndex >= len(t.Commands) {
-				t.revealedAll = true
-				t.waiting = false
-			} else {
-				t.waiting = true
+				t.complete()
 			}
+			// A fragment transition never updates the newly opened fragment
+			// in the same frame that consumed input for the previous one.
 			return
 		}
 
 		if cmd.Type == CmdEndNoWait {
 			t.CmdIndex++
-			t.Displayed = t.Displayed[:0]
-			t.revealedAll = true
-			t.IsComplete = true
-			if t.OnComplete != nil {
-				t.OnComplete()
-			}
+			t.complete()
 			return
 		}
 
 		if cmd.Type == CmdChar {
 			t.revealChar(cmd)
 		}
-
 		t.CmdIndex++
 	}
 

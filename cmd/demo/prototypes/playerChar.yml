@@ -5,5 +5,5 @@ components:
   transform: { x: 80, y: 200, scale: 2 }
   hitbox: { w: 21, h: 12, layer: player }
   playerController: { speed: 160 }
-  combatant: { name: Johnrobust, level: 1, hp: 20, maxHP: 20, defense: 0 }
+  combatant: { name: Frisk, level: 18, hp: 86, maxHP: 86, defense: 0 }
   soulController: { speed: 180 }

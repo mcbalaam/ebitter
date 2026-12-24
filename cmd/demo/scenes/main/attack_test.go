@@ -24,7 +24,7 @@ func TestDummyAttackWaitsThreeSecondsThenReturnsPlayerControl(t *testing.T) {
 	original := s.arena.corners
 	s.finishEnemyDialogue()
 	s.updateSoul(0)
-	s.runtime.Queues.ExecuteUpdate(arenaResizeDuration)
+	s.Queues.ExecuteUpdate(arenaResizeDuration)
 
 	s.updateAttack(2999 * time.Millisecond)
 	if s.battle.Phase != democomponents.BattlePhaseAttack || !s.soulFreeMove {
@@ -32,7 +32,7 @@ func TestDummyAttackWaitsThreeSecondsThenReturnsPlayerControl(t *testing.T) {
 	}
 	s.updateAttack(time.Millisecond)
 	s.updateSoul(0)
-	s.runtime.Queues.ExecuteUpdate(arenaResizeDuration)
+	s.Queues.ExecuteUpdate(arenaResizeDuration)
 	if s.battle.Phase != democomponents.BattlePhaseCommandSelect || s.soulFreeMove {
 		t.Fatal("at three seconds, control must return to the command buttons")
 	}

@@ -136,8 +136,10 @@ need to switch scenes:
 sm.SwitchTo(NewPlayScene()) // fade transition to the next scene
 ```
 
-`GameScene` (`scene.NewGameScene()`) is a convenience scene that runs the
-global queues for you — see section 6.
+`scene.NewGameScene()` creates a scene with its own `Queues`, `Signals`, and
+`Dialog`. Its `Update` and `Draw` drive those queues. Custom scenes can embed
+`*scene.GameScene` and use those fields directly in their own update and draw
+methods.
 
 ## 3. Loading a Tiled map
 
@@ -353,8 +355,7 @@ cam.SetViewport(640, 480)                              // screen size; Apply ref
 cam.SetZoomLimits(m.MinZoom(), m.MaxZoom())            // map float properties min_zoom / max_zoom
 
 func (s *playScene) Update(dt time.Duration) {
-	// tweens (smooth camera, TextStrings, ...) live on the default update queue;
-	// scene.GameScene runs it for you, custom scenes must call it once per frame:
+	// This custom scene uses the default update queue and drives it explicitly.
 	queues.DefaultUpdateQueue.Execute(dt)
 
 	cam.CenterOn(player.Transform().X, player.Transform().Y)
@@ -378,6 +379,220 @@ func (s *playScene) Draw(screen *ebiten.Image) {
   through a tween (durations: `FollowDuration`, `ZoomDuration`). This requires
   `queues.DefaultUpdateQueue` to be executed each frame.
 - The demo showcases smooth follow on key `3`.
+
+## 8. Cutscene scenarios
+
+`sequence` compiles a YAML scenario into a reusable script. Steps run in order
+by default; `parallel` starts independent branches together and waits for all
+of them. Loading validates every nested step and named handler before any work.
+
+The battle demo binds `camera`, `say`, `ui` and `gradient` to its scene-local services;
+`wait`, `call`, `sequence` and `parallel` are provided by `sequence`. See
+[`trainingIntro.yml`](cmd/demo/prototypes/cutscenes/trainingIntro.yml) for the
+complete example and [`cutscene.go`](cmd/demo/scenes/main/cutscene.go) for its
+adapters. The encounter's `battleController.intro` selects the scenario by ID
+from `prototypes/cutscenes/`.
+
+Camera `easing` accepts `linear`, `easeInQuad`, `easeOutQuad` (default),
+`easeInOutQuad`, `easeOutQuint`, `easeOutExpo`, or CSS
+`cubic-bezier(x1,y1,x2,y2)`. The intro uses `cubic-bezier(0,.8,.5,1)`.
+X control coordinates must be in `[0,1]`; Y coordinates must be finite and may
+overshoot. `tween.CubicBezier` exposes the same curve to Go callers: elapsed
+time is the curve's X coordinate, not its parametric position.
+
+```yaml
+id: greeting
+steps:
+  - ui: { visible: false }
+  - camera:
+      center: [400, 180]
+      zoom: 1.5
+      durationMS: 900
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$sPlease don't interrupt.$p2000$e"
+  - call:
+      name: sound.play
+      args: { name: snd_squeak, volume: 0.4 }
+  - camera:
+      center: [320, 240]
+      zoom: 1
+      durationMS: 800
+  - ui: { visible: true }
+```
+
+`ui: { visible: false }` hides the battle arena, command buttons, menus, soul,
+player status and debug overlays. Enemies and cutscene dialogue remain visible;
+updates and animations continue. Use `visible: true` to show the interface again
+during the sequence. The scene restores the visibility it had before the
+cutscene on completion, cancellation or failure, even if the script omits a
+final `ui` step. The training intro hides its UI until it finishes.
+
+The `gradient` command enables a white bottom-to-top fade behind enemies,
+dialogue and UI. It remains visible even with `ui.visible: false`.
+
+```yaml
+- gradient:
+    visible: true
+    height: 240
+    opacity: 0.2
+    travel: 30
+    periodMS: 2400
+# Later in the scenario:
+- gradient: { visible: false }
+```
+
+These are the defaults; `gradient: { visible: true }` is sufficient.
+`height` and `travel` use logical pixels. The fade moves upward by `travel`
+and back down with `EaseInOutCubic`; `periodMS` is the full up-and-down cycle.
+The lower edge extends beyond the viewport so moving up never leaves a gap.
+Opacity must be in `[0,1]`, height and period positive, travel nonnegative.
+
+Enabling is immediate and does not block the scenario on the repeating pulse.
+The effect belongs to the scene and keeps pulsing after a cutscene finishes,
+until explicitly hidden. Showing it again restarts the pulse using the supplied
+settings and defaults for omitted fields. Scene pause freezes its animation.
+
+
+Dialogue timing and input protection belong in the text, not in `say` options:
+
+- Bare `$s` prevents instantly revealing the current fragment. Protection
+  applies from its first frame, even if the tag appears later in the fragment.
+  An explicit `$w` still accepts confirmation after protected typing finishes.
+- `$s30` still sets the typing delay to 30 ms per character.
+- `$p2000` adds a 2000 ms pause at that point in the text.
+- `$e` automatically clears the current fragment and begins the next one at the
+  original text position. Protection resets for the next fragment. A final `$e`
+  completes the request and starts the next queued request.
+- `$w` waits for manual confirmation at the fragment boundary. X reveals only
+  the current fragment; Z clears it and opens the next one. A final `$w` waits
+  for Z before completing the request. Time spent reading does not fast-forward
+  the next fragment.
+- `$f` ends the entire request automatically. Text without an automatic ending
+  retains manual advancement.
+
+Thus `$sFirst.$p2000$e$sSecond.$p1000$e` displays two protected fragments
+without player input. For skippable automatic text, revealing early stays within
+the current fragment and preserves its original end deadline, including remaining
+typing time and pauses. `$s` fragments can end automatically with `$e`/`$f`,
+or wait for confirmation with `$w`.
+
+Each `enemyController.lines` item is selected for one enemy turn. To show several
+manually advanced phrases in that turn, put them in one item:
+
+```yaml
+lines:
+  - "First phrase.$wSecond phrase.$w"
+```
+
+`DialogManager.CharSoundEvery` controls typing-sound frequency independently
+of text speed and volume. The demo uses `2`: sound on the first, third, fifth,
+etc. printed character. The cadence restarts for each fragment; instant reveal
+remains silent. Values <= 1 retain per-character sound. Standalone text displays
+expose the same `TextDisplay.CharSoundEvery` setting.
+
+### Starting an action without waiting
+
+Set `await: false` on a step to launch it and immediately continue to the next
+step. It is step metadata, alongside `camera`, `say`, `call`, or a group, not
+inside the command's arguments. Omitted `await` and `await: true` retain normal
+blocking behavior.
+
+```yaml
+- camera:
+    zoom: 1.8
+    durationMS: 1500
+    easing: cubic-bezier(0,.8,.5,1)
+  await: false
+- say:
+    speaker: trainingDummy
+    lines: ["$sI'm talking while$nthe camera moves.$p1000$e"]
+```
+
+The camera starts, then dialogue starts in the same update, without a
+`parallel` wrapper. A nonblocking `say` can similarly keep typing while later
+`wait` and `camera` steps run. A `wait` delays subsequent instructions, not
+actions already running in the background.
+
+Background actions remain owned and updated by their runner. At the end of
+each sequence, including nested sequences, it waits for its remaining background
+actions before completing. This is not a detached action that can outlive the
+cutscene. Errors retain the original action's step index and stop all unfinished
+foreground and background work; cancellation does the same cleanup. The demo
+restores UI and returns player control only after the owned work finishes.
+The training intro uses `await: false` for its initial animated zoom.
+
+### Parallel steps and delays
+
+Put steps inside `parallel` to start them in the same update. Each active branch
+receives the same frame delta; execution uses no goroutines. The containing
+sequence continues only after every branch has completed.
+
+Use a nested `sequence` to perform several steps in one branch. Here dialogue
+starts immediately, and the camera starts zooming after 500 ms:
+
+```yaml
+- parallel:
+    - say:
+        speaker: trainingDummy
+        lines:
+          - "$sI'm talking while$nthe camera moves.$p1000$e"
+    - sequence:
+        - wait: { durationMS: 500 }
+        - camera:
+            zoom: 1.8
+            durationMS: 1500
+            easing: cubic-bezier(0,.8,.5,1)
+```
+
+For an immediate zoom, place `camera` directly under `parallel` instead of
+wrapping it in `sequence` and `wait`. Both group types accept nonempty lists,
+can nest, and support all registered commands, including custom `call` handlers.
+An error or cancellation stops every unfinished branch and prevents later
+steps from starting. Completed effects are not rolled back.
+
+The demo owns one camera and one dialogue manager: overlap `camera` with `say`,
+but serialize competing camera moves or independent speeches. Multiple
+dialogue lines belong in one `say` step. Nested errors identify the script,
+group and branch.
+
+### Calling arbitrary Go code
+
+Handlers are registered explicitly on a scene-local `sequence.Registry`:
+
+```go
+registry := sequence.NewRegistry()
+if err := registry.RegisterCall("sound.play", s.callSound, validateSoundCall); err != nil {
+    return err
+}
+```
+
+These are the real demo methods in `cutscene.go`: `validateSoundCall` uses
+`sequence.Decode` to reject unknown fields and invalid parameters; `callSound`
+decodes the arguments and invokes the scene's sound player.
+
+`RegisterCall` accepts a factory and validator:
+
+- `Validator func(*yaml.Node) error` checks arguments without side effects.
+- `Factory func(*yaml.Node) (sequence.Operation, error)` runs exactly once when
+  reached. Return `nil, nil` for an immediate successful function call.
+- An asynchronous operation implements `Update(time.Duration) (bool, error)`
+  and `Cancel()`. Return `true, nil` when finished; do not block or sleep.
+
+`RegisterStep` uses the same contract for adapters such as `camera` and `say`.
+`registry.Load(reader)` validates and captures bindings; `script.NewRunner()`
+creates independent execution. Drive `runner.Update(dt)` once per frame.
+Time used by a completed asynchronous step is not reused by its successor in
+the same frame. `runner.Cancel()` cancels active work and prevents future
+steps; it does not undo already completed effects. Cancellation returns
+`sequence.ErrCanceled`; other errors include the script ID and zero-based step
+index and stop execution.
+
+During the demo's `cutscene` phase, queues and scripted dialogue keep updating,
+but battle input and turn progression stop. After the final camera move,
+the scene enters `commandSelect`. Asynchronous errors are exposed through
+`demoScene.Err()` and returned by the game's update loop.
 
 ## Putting it together
 

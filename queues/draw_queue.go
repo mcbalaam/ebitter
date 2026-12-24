@@ -1,6 +1,7 @@
 package queues
 
 import (
+	"slices"
 	"sort"
 	"sync"
 
@@ -56,6 +57,12 @@ func (d *DrawQueue) Unschedule(o Drawable) {
 }
 
 func (d *DrawQueue) Execute(s *ebiten.Image) {
+	d.ExecuteExcept(s)
+}
+
+// ExecuteExcept draws in layer order without the specified layers. Skipped
+// entries stay scheduled and reappear on the next unfiltered draw.
+func (d *DrawQueue) ExecuteExcept(s *ebiten.Image, excluded ...int) {
 	d.mu.Lock()
 	if d.dirty {
 		d.sort()
@@ -65,6 +72,9 @@ func (d *DrawQueue) Execute(s *ebiten.Image) {
 	d.mu.Unlock()
 
 	for _, e := range entries {
+		if slices.Contains(excluded, e.layer) {
+			continue
+		}
 		e.obj.Draw(s)
 	}
 }

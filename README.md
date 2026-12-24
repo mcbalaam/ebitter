@@ -19,6 +19,7 @@ Ebitter offers you:
 - update/draw/delete queues and auto-registration;
 - custom font rendering;
 - a dialogue scripting system;
+- YAML cutscene sequences with validated, named Go handlers;
 - font-atlas generation;
 - OGG sound playback;
 - an asset filesystem for embedding!

@@ -1,0 +1,152 @@
+id: trainingIntro
+steps:
+  - iconState: { target: trainingDummy, part: head, state: closed }
+  - ui: { visible: false }
+  - camera:
+      center: [320, 240]
+      zoom: 1.5
+  - camera:
+      center: [320, 240]
+      zoom: 1
+      durationMS: 1800
+      easing: cubic-bezier(0,.99,.50,.99)
+    await: false
+  - wait: { durationMS: 600 }
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$sso $p100that's$p100 how it goes.$p1300$e"
+  - iconState: { target: trainingDummy, part: head, state: oneclosed}
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$swelp,$p300 can't blame a bark $nfor tryin'.$p1500$e"
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$smeans we'll have to do it $nthe hard way.$p1800$e"
+    await: false
+  - iconState: { target: trainingDummy, part: head, state: closed }
+  - wait: { durationMS: 1500 }
+  - camera:
+      center: [320, 230]
+      zoom: 1.1
+      durationMS: 400
+      easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+      center: [320, 220]
+      zoom: 1.2
+      durationMS: 300
+      easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+      center: [320, 210]
+      zoom: 1.3
+      durationMS: 300
+      easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+      center: [320, 240]
+      zoom: 1
+      durationMS: 900
+      easing: cubic-bezier(.17,.67,.41,1)
+    await: false
+  - wait: { durationMS: 1000 }
+  - iconState: { target: trainingDummy, part: head, state: idk }
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$sand,$p300 since you're back $nhere...$p1300$e"
+  - iconState: { target: trainingDummy, part: head, state: funny }
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$sheh,$p300 guess who's $nright again.$p1200$e"
+    await: false
+  - wait: { durationMS: 500 }
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 150
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 150
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 300
+     easing: cubic-bezier(.17,.67,.41,1)
+  - wait: { durationMS: 200 }
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 150
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 150
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.02
+     durationMS: 100
+     easing: cubic-bezier(.17,.67,.41,1)
+  - camera:
+     center: [320, 240]
+     zoom: 1.0
+     durationMS: 300
+     easing: cubic-bezier(.17,.67,.41,1)
+
+  - iconState: { target: trainingDummy, part: head, state: dark }
+  - iconState: { target: trainingDummy, part: body, state: shrug }
+  - say:
+      speaker: trainingDummy
+      lines:
+        - "$swe never really were $nfriends.$p1000$e"
+    await: false
+  - wait: { durationMS: 800 }
+  - iconState: { target: trainingDummy, part: body, state: det }
+  - camera:
+      center: [320, 240]
+      zoom: 0.95
+      durationMS: 1000
+      easing: cubic-bezier(0,.99,.28,.99)
+  - camera:
+      center: [320, 240]
+      zoom: 1
+      durationMS: 2000
+      easing: cubic-bezier(0,.99,.28,.99)
+    await: false
+  - gradient:
+      visible: true
+      height: 240
+      opacity: 0.2
+      travel: 30
+      periodMS: 2400

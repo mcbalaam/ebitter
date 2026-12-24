@@ -43,8 +43,13 @@ func (s *QueueSet) ExecuteUpdate(dt time.Duration) {
 }
 
 func (s *QueueSet) ExecuteDraw(screen *ebiten.Image) {
+	s.ExecuteDrawExcept(screen)
+}
+
+// ExecuteDrawExcept draws all but the specified layers, respecting scene pause.
+func (s *QueueSet) ExecuteDrawExcept(screen *ebiten.Image, excluded ...int) {
 	if s != nil && !s.Paused() && s.Draw != nil {
-		s.Draw.Execute(screen)
+		s.Draw.ExecuteExcept(screen, excluded...)
 	}
 }
 

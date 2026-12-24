@@ -39,6 +39,7 @@ type Camera struct {
 
 	posTween  *tween.Tween[tween.Vec2]
 	zoomTween *tween.Tween[float64]
+	move      *CameraMove
 
 	offscreen *ebiten.Image
 	offW      int
@@ -136,6 +137,7 @@ func (c *Camera) ZoomDuration(d time.Duration) { c.zoomDur = d }
 // CenterOn moves the camera to center on the world point (x, y). The result is
 // clamped so that X, Y remain the real on-screen center of the view.
 func (c *Camera) CenterOn(x, y float64) {
+	c.cancelMove()
 	c.targetX, c.targetY = x, y
 	c.clampTargets()
 	if c.smooth {
@@ -163,6 +165,7 @@ func (c *Camera) CenterOn(x, y float64) {
 // SetZoom sets the zoom level, clamped to the configured limits. The camera
 // center is re-clamped against the new viewport size.
 func (c *Camera) SetZoom(z float64) {
+	c.cancelMove()
 	if z < c.minZoom {
 		z = c.minZoom
 	}
@@ -241,6 +244,7 @@ func clampCenter(center, viewSize, world float64) float64 {
 }
 
 func (c *Camera) killTweens() {
+	c.cancelMove()
 	c.killPosTween()
 	c.killZoomTween()
 }

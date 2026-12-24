@@ -10,6 +10,7 @@ type BattlePhase string
 
 const (
 	BattlePhaseCommandSelect BattlePhase = "commandSelect"
+	BattlePhaseCutscene      BattlePhase = "cutscene"
 	BattlePhaseTargetSelect  BattlePhase = "targetSelect"
 	BattlePhasePlayerAction  BattlePhase = "playerAction"
 	BattlePhaseEnemyTurn     BattlePhase = "enemyTurn"
@@ -25,6 +26,7 @@ type BattleController struct {
 	Turn           int         `yaml:"turn"`
 	SelectedTarget int         `yaml:"selectedTarget"`
 	Player         string      `yaml:"player"`
+	Intro          string      `yaml:"intro"`
 	Enemies        []string    `yaml:"enemies"`
 	CommandLines   []string    `yaml:"commandLines"`
 }
@@ -51,7 +53,7 @@ func init() {
 			return err
 		}
 		switch controller.Phase {
-		case "", BattlePhaseCommandSelect, BattlePhaseTargetSelect, BattlePhasePlayerAction,
+		case "", BattlePhaseCutscene, BattlePhaseCommandSelect, BattlePhaseTargetSelect, BattlePhasePlayerAction,
 			BattlePhaseEnemyTurn, BattlePhaseAttack, BattlePhaseVictory, BattlePhaseDefeat, BattlePhaseFled:
 			return nil
 		default:

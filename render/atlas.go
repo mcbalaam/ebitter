@@ -28,8 +28,7 @@ type AtlasManager struct {
 	IconStateCache map[string]IconState
 	processed      map[string]bool
 	dirIcons       map[string][]string
-	// FS is the filesystem icons are read from. Nil falls back to assetfs.FS.
-	FS fs.FS
+	FS             fs.FS
 }
 
 // The main atlas manager instance.
@@ -47,8 +46,7 @@ func (m *AtlasManager) fsys() fs.FS {
 }
 
 // CacheIconStates parses every Aseprite .json/.png pair in dir, cuts the
-// spritesheets and caches the resulting icon states. Re-scanning a directory is
-// skipped once processed.
+// spritesheets and caches the resulting icon states.
 func (m *AtlasManager) CacheIconStates(dir string) error {
 	m.mu.RLock()
 	done := m.processed[dir]

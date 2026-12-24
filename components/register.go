@@ -38,6 +38,7 @@ func init() {
 	registerBuiltin("transform", orderTransform, newTransformFactory(), strictConfig(func() *transformConfig { return &transformConfig{} }))
 	registerBuiltin("animator", orderAnimator, decode(func() *Animator { return &Animator{} }), strictConfig(func() *Animator { return &Animator{} }))
 	registerBuiltin("sprite", orderSprite, newSpriteFactory(), vectorFields(strictConfig(func() *spriteConfig { return &spriteConfig{} }), "offset", "anchor"))
+	registerCompositeSprite()
 	registerBuiltin("hitbox", orderHitbox, newHitboxFactory(), vectorFields(strictConfig(func() *hitboxConfig { return &hitboxConfig{} }), "offset"))
 	registerBuiltin("trigger", orderTrigger, newTriggerFactory(), vectorFields(strictConfig(func() *triggerCfg { return &triggerCfg{} }), "offset"))
 	registerBuiltin("interactable", orderInteractable, newInteractableFactory(), vectorFields(strictConfig(func() *interactableConfig { return &interactableConfig{} }), "offset"))

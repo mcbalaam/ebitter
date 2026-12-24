@@ -5,8 +5,12 @@ components:
   transform:
     scale: 2
     x: 320
-    y: 150
-  sprite: { icon: dummy, state: idle, anchor: [0.5, 0.5] }
+    y: 170
+  compositeSprite:
+    parts:
+      - { id: legs, icon: sans/legs, state: idle, offset: [-22, 13] }
+      - { id: body, icon: sans/body, state: idle, offset: [-36, -11] }
+      - { id: head, icon: sans/head, state: norm, offset: [-16, -35] }
   combatant:
     hp: 20
     maxHP: 20
@@ -14,7 +18,7 @@ components:
   enemyController:
     name: Training Dummy
     lines:
-      - I'm made of cotton, $n$p300what's your $nexcuse?
+      - "for a brief moment, $n$p300i thought i saw $nsomething in you.$wlike...$p300 something $nflashed in your eyes.$weh.$p500 don't know what $ni was hoping for.$w"
       - ...
     actions:
       - trainingDummy_check

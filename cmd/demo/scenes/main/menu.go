@@ -20,8 +20,8 @@ func (s *demoScene) openMenu() {
 		return
 	}
 	if s.battle != nil && s.battle.Phase == democomponents.BattlePhaseCommandSelect {
-		s.runtime.Dialog.ShowAll()
-		s.runtime.Dialog.SetVisible(false)
+		s.Dialog.ShowAll()
+		s.Dialog.SetVisible(false)
 	}
 	options := s.menuOptions[s.buttonNames[s.selectedButton]]
 	s.closeMenu()
@@ -41,7 +41,7 @@ func (s *demoScene) openMenu() {
 			anchorX: 72, anchorY: y,
 			text: text.NewTextString("* "+option.label, 90, y-27, style),
 		}
-		entry.text.Queues = s.runtime.Queues
+		entry.text.Queues = s.Queues
 		s.menuEntries = append(s.menuEntries, entry)
 	}
 	s.menuActive = len(s.menuEntries) > 0

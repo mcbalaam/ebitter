@@ -2,11 +2,12 @@ id: trainingEncounter
 components:
   battleController:
     player: playerChar
+    intro: trainingIntro
     enemies:
       - trainingDummy
     commandLines:
-      - "* ebitengine + ebitter btw.$e"
-      - "* uh-huh.$p800$n* you heard it right."
+      - "* Feels like a turning point."
+      - "* The REAL battle finally begins."
   inventory:
     items:
       - prototype: spiderDonut

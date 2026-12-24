@@ -16,11 +16,11 @@ func (s *demoScene) updateDialogue(dt time.Duration) {
 		s.startEnemyDialogue()
 		return
 	}
-	if !s.runtime.Dialog.Active() {
+	if !s.Dialog.Active() {
 		return
 	}
-	s.runtime.Dialog.Update(dt)
-	if !s.runtime.Dialog.Active() {
+	s.Dialog.Update(dt)
+	if !s.Dialog.Active() {
 		if s.actionDialoguePending {
 			s.finishPlayerActionDialogue()
 		} else if s.enemyDialoguePending {
@@ -37,7 +37,8 @@ func (s *demoScene) dialogueAdvancePressed() bool {
 	return !s.menuActive &&
 		s.battle != nil &&
 		(s.battle.Phase == democomponents.BattlePhasePlayerAction ||
-			s.battle.Phase == democomponents.BattlePhaseEnemyTurn) &&
+			s.battle.Phase == democomponents.BattlePhaseEnemyTurn ||
+			s.battle.Phase == democomponents.BattlePhaseCutscene) &&
 		s.input.justPressed(ebiten.KeyZ)
 }
 
@@ -50,14 +51,14 @@ func commandLineForTurn(lines []string, turn int) (string, bool) {
 
 func (s *demoScene) maybeShowCommandDialogue() {
 	if s.battle == nil || s.battle.Phase != democomponents.BattlePhaseCommandSelect ||
-		s.commandDialogueTurn == s.battle.Turn || s.runtime.Dialog.Active() {
+		s.commandDialogueTurn == s.battle.Turn || s.Dialog.Active() {
 		return
 	}
 	s.commandDialogueTurn = s.battle.Turn
-	s.runtime.Dialog.SetVisible(true)
+	s.Dialog.SetVisible(true)
 	line, ok := commandLineForTurn(s.battle.CommandLines, s.battle.Turn)
 	if ok {
-		s.runtime.Dialog.Show(line, battleDialogStyle(), sndText)
+		s.Dialog.Show(line, battleDialogStyle(), sndText)
 	}
 }
 
@@ -79,16 +80,16 @@ func (s *demoScene) confirmMenuChoice() {
 	s.closeMenu()
 	s.battle.SetPhase(democomponents.BattlePhasePlayerAction)
 	s.syncButtonSelection()
-	s.runtime.Dialog.Clear()
+	s.Dialog.Clear()
 	s.actionDialoguePending = true
 	dialogue := s.selectedMenuOption.dialogue
 	if len(dialogue) == 0 {
 		dialogue = []string{"* " + s.selectedMenuOption.label + "."}
 	}
 	for _, line := range dialogue {
-		s.runtime.Dialog.Show(line, battleDialogStyle(), sndText)
+		s.Dialog.Show(line, battleDialogStyle(), sndText)
 	}
-	if !s.runtime.Dialog.Active() {
+	if !s.Dialog.Active() {
 		s.finishPlayerActionDialogue()
 	}
 }
@@ -102,7 +103,7 @@ func (s *demoScene) finishPlayerActionDialogue() {
 }
 
 func (s *demoScene) playSFX(name string) {
-	if player := s.runtime.Dialog.SoundPlayer; player != nil {
+	if player := s.Dialog.SoundPlayer; player != nil {
 		_ = player.PlaySound(name, 0.5)
 	}
 }

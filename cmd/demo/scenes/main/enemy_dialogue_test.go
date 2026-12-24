@@ -21,35 +21,35 @@ func TestEnemyDialogueWaitsForZBeforeAttack(t *testing.T) {
 		text.FontRoot = previousFontRoot
 	})
 	s := &demoScene{
-		runtime: scene.NewRuntime(),
-		battle:  &democomponents.BattleController{Phase: democomponents.BattlePhaseEnemyTurn, Turn: 1},
-		input:   newDemoInput(),
+		GameScene: scene.NewGameScene(),
+		battle:    &democomponents.BattleController{Phase: democomponents.BattlePhaseEnemyTurn, Turn: 1},
+		input:     newDemoInput(),
 		enemies: []*democomponents.EnemyController{
 			{Lines: []string{"First enemy."}},
 			{Lines: []string{"Second enemy."}},
 		},
 	}
-	s.runtime.Dialog.ShowAllChecker = s.dialogueXPressed
-	s.runtime.Dialog.AdvanceChecker = s.dialogueAdvancePressed
+	s.Dialog.ShowAllChecker = s.dialogueXPressed
+	s.Dialog.AdvanceChecker = s.dialogueAdvancePressed
 	s.updateDialogue(0)
-	if !s.enemyDialoguePending || !s.runtime.Dialog.Active() {
+	if !s.enemyDialoguePending || !s.Dialog.Active() {
 		t.Fatal("enemy turn must start a dialogue")
 	}
 	for phrase := range 2 {
 		s.input.justPress = map[ebiten.Key]bool{ebiten.KeyX: true}
 		s.updateDialogue(time.Second / 60)
 		s.updateDialogue(time.Second / 60)
-		if !s.runtime.Dialog.RevealedAll() || s.battle.Phase != democomponents.BattlePhaseEnemyTurn {
+		if !s.Dialog.RevealedAll() || s.battle.Phase != democomponents.BattlePhaseEnemyTurn {
 			t.Fatal("X must reveal the phrase without advancing into the attack")
 		}
 		s.input.justPress = map[ebiten.Key]bool{ebiten.KeyZ: true}
 		s.updateDialogue(time.Second / 60)
-		if phrase == 0 && (!s.runtime.Dialog.Active() || !s.enemyDialoguePending) {
+		if phrase == 0 && (!s.Dialog.Active() || !s.enemyDialoguePending) {
 			t.Fatal("Z must advance to the next enemy before starting the attack")
 		}
 	}
-	if s.battle.Phase != democomponents.BattlePhaseAttack || s.enemyDialoguePending || s.runtime.Dialog.Active() {
-		t.Fatalf("after last Z: phase=%q, pending=%v, dialogue active=%v", s.battle.Phase, s.enemyDialoguePending, s.runtime.Dialog.Active())
+	if s.battle.Phase != democomponents.BattlePhaseAttack || s.enemyDialoguePending || s.Dialog.Active() {
+		t.Fatalf("after last Z: phase=%q, pending=%v, dialogue active=%v", s.battle.Phase, s.enemyDialoguePending, s.Dialog.Active())
 	}
 }
 
@@ -74,7 +74,7 @@ func TestNarrativeRestartsAfterAttackWithSingleConfiguredLine(t *testing.T) {
 		text.FontRoot = previousFontRoot
 	})
 	s := &demoScene{
-		runtime: scene.NewRuntime(),
+		GameScene: scene.NewGameScene(),
 		battle: &democomponents.BattleController{
 			Phase:        democomponents.BattlePhaseCommandSelect,
 			CommandLines: []string{"* The dummy waits."},
@@ -83,22 +83,22 @@ func TestNarrativeRestartsAfterAttackWithSingleConfiguredLine(t *testing.T) {
 		commandDialogueTurn:  -1,
 		enemyAttackDurations: [][]time.Duration{{3 * time.Second}},
 	}
-	s.runtime.Dialog.ShowAllChecker = s.dialogueXPressed
-	s.runtime.Dialog.AdvanceChecker = s.dialogueAdvancePressed
+	s.Dialog.ShowAllChecker = s.dialogueXPressed
+	s.Dialog.AdvanceChecker = s.dialogueAdvancePressed
 	s.maybeShowCommandDialogue()
-	if !s.runtime.Dialog.Active() {
+	if !s.Dialog.Active() {
 		t.Fatal("the first player turn must start its narrative")
 	}
 	for turn := range 2 {
 		s.input.justPress[ebiten.KeyX] = true
-		s.runtime.Dialog.Update(0)
-		s.runtime.Dialog.Clear()
+		s.Dialog.Update(0)
+		s.Dialog.Clear()
 		clear(s.input.justPress)
 		s.finishPlayerActionDialogue()
 		s.finishEnemyDialogue()
 		s.updateAttack(3 * time.Second)
 		s.maybeShowCommandDialogue()
-		if !s.runtime.Dialog.Active() || s.runtime.Dialog.RevealedAll() || s.commandDialogueTurn != turn+1 {
+		if !s.Dialog.Active() || s.Dialog.RevealedAll() || s.commandDialogueTurn != turn+1 {
 			t.Fatalf("player turn %d must restart narrative typing", turn+1)
 		}
 	}

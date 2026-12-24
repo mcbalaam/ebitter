@@ -22,8 +22,11 @@ type DialogManager struct {
 	// applied per character (e.g. 0.9 and 1.2 for subtle variation); when
 	// CharPitchMax <= CharPitchMin the sound plays at its original pitch.
 	CharSoundVolume float64
-	CharPitchMin    float64
-	CharPitchMax    float64
+	// CharSoundEvery plays typing sound every N characters, starting with the
+	// first character of each fragment. Values <= 1 preserve per-character sound.
+	CharSoundEvery int
+	CharPitchMin   float64
+	CharPitchMax   float64
 }
 
 type dialogRequest struct {
@@ -61,7 +64,7 @@ func (dm *DialogManager) Show(text string, style TextStyle, charSound string) {
 	if dm.active == nil {
 		dm.start(text, style, charSound)
 	} else {
-		dm.queue = append(dm.queue, dialogRequest{style, text, charSound})
+		dm.queue = append(dm.queue, dialogRequest{style: style, text: text, charSound: charSound})
 	}
 }
 
@@ -89,7 +92,8 @@ func (dm *DialogManager) RevealedAll() bool {
 	return dm.active != nil && dm.active.RevealedAll()
 }
 
-// ShowAll reveals the active phrase immediately without typing sounds or advancing it.
+// ShowAll intentionally bypasses user-input protection, but reveals only the
+// current fragment and preserves its authored automatic end deadline.
 func (dm *DialogManager) ShowAll() {
 	if dm.active != nil {
 		dm.active.ShowAll()
@@ -106,32 +110,26 @@ func (dm *DialogManager) Update(dt time.Duration) {
 		return
 	}
 
-	if dm.ShowAllChecker != nil && dm.ShowAllChecker() {
+	protected := dm.active.Unskippable()
+	automatic := dm.active.Automatic()
+	if !protected && dm.ShowAllChecker != nil && dm.ShowAllChecker() {
 		if !dm.active.RevealedAll() {
 			dm.active.ShowAll()
-			return
-		}
-	}
-
-	if dm.AdvanceChecker != nil && dm.AdvanceChecker() {
-		if dm.active.RevealedAll() {
-			if dm.active.Advance() {
-				dm.active.Destroy()
-				dm.active = nil
-				dm.next()
+			if !automatic {
 				return
 			}
 		}
 	}
 
+	advance := !automatic && (!protected || dm.active.Waiting()) &&
+		dm.AdvanceChecker != nil && dm.AdvanceChecker()
 	dm.active.Update(dt)
-
-	if dm.active != nil && dm.active.RevealedAll() && dm.AdvanceChecker != nil && dm.AdvanceChecker() {
-		if dm.active.Advance() {
-			dm.active.Destroy()
-			dm.active = nil
-			dm.next()
-		}
+	if dm.active.IsComplete {
+		dm.next()
+		return
+	}
+	if advance && dm.active.RevealedAll() && dm.active.Advance() {
+		dm.next()
 	}
 }
 
@@ -142,6 +140,7 @@ func (dm *DialogManager) start(text string, style TextStyle, charSound string) {
 	}
 	td.CharSound = charSound
 	td.CharSoundVolume = dm.CharSoundVolume
+	td.CharSoundEvery = dm.CharSoundEvery
 	td.CharPitchMin = dm.CharPitchMin
 	td.CharPitchMax = dm.CharPitchMax
 	td.SoundPlayer = dm.SoundPlayer
@@ -149,6 +148,10 @@ func (dm *DialogManager) start(text string, style TextStyle, charSound string) {
 }
 
 func (dm *DialogManager) next() {
+	if dm.active != nil {
+		dm.active.Destroy()
+		dm.active = nil
+	}
 	if len(dm.queue) == 0 {
 		return
 	}

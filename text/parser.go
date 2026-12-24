@@ -13,15 +13,18 @@ const (
 	CmdChar CommandType = iota
 	CmdEnd
 	CmdEndNoWait
+	CmdWait
 )
 
 type DialogueCommand struct {
-	Type      CommandType
-	Char      string
-	Color     color.Color
-	X         float64
-	Y         float64
-	TriggerAt float64
+	Type        CommandType
+	Char        string
+	Color       color.Color
+	X           float64
+	Y           float64
+	TriggerAt   float64
+	Unskippable bool
+	Automatic   bool
 }
 
 type TextParser struct {
@@ -51,6 +54,8 @@ func (p *TextParser) Parse() []DialogueCommand {
 		curColor = color.White
 	}
 	curDelay := p.Delay
+	fragmentStart := 0
+	unskippable := false
 
 	spaceWidth := glyphAdvance(glyphFrame(p.Font, " "))
 	if spaceWidth == 0 {
@@ -88,6 +93,15 @@ func (p *TextParser) Parse() []DialogueCommand {
 				}
 
 			case 's':
+				if i >= len(runes) || runes[i] < '0' || runes[i] > '9' {
+					if !unskippable {
+						unskippable = true
+						for j := fragmentStart; j < len(cmds); j++ {
+							cmds[j].Unskippable = true
+						}
+					}
+					continue
+				}
 				valStr := ""
 				for i < len(runes) && runes[i] >= '0' && runes[i] <= '9' {
 					valStr += string(runes[i])
@@ -100,16 +114,30 @@ func (p *TextParser) Parse() []DialogueCommand {
 				curX = p.StartX
 				curY += (p.FontHeight + p.LineSpacing) * p.ScaleY
 
-			case 'e':
+			case 'e', 'w':
+				kind := CmdEnd
+				if cmdChar == 'w' {
+					kind = CmdWait
+				}
 				cmds = append(cmds, DialogueCommand{
-					Type:      CmdEnd,
-					TriggerAt: currentTime,
+					Type: kind, TriggerAt: currentTime, Unskippable: unskippable,
 				})
+				if cmdChar == 'e' {
+					for j := fragmentStart; j < len(cmds); j++ {
+						cmds[j].Automatic = true
+					}
+				}
+				fragmentStart = len(cmds)
+				unskippable = false
+				curX, curY = p.StartX, p.StartY
 			case 'f':
 				cmds = append(cmds, DialogueCommand{
-					Type:      CmdEndNoWait,
-					TriggerAt: currentTime,
+					Type: CmdEndNoWait, TriggerAt: currentTime, Unskippable: unskippable,
 				})
+				for j := fragmentStart; j < len(cmds); j++ {
+					cmds[j].Automatic = true
+				}
+				return cmds
 			}
 			continue
 		}
@@ -124,12 +152,13 @@ func (p *TextParser) Parse() []DialogueCommand {
 		}
 
 		cmds = append(cmds, DialogueCommand{
-			Type:      CmdChar,
-			Char:      char,
-			Color:     curColor,
-			X:         curX,
-			Y:         curY,
-			TriggerAt: currentTime,
+			Type:        CmdChar,
+			Char:        char,
+			Color:       curColor,
+			X:           curX,
+			Y:           curY,
+			TriggerAt:   currentTime,
+			Unskippable: unskippable,
 		})
 
 		currentTime += curDelay

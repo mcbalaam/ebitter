@@ -27,7 +27,7 @@ func configureMenuTestAssets(t *testing.T) {
 func TestSubmenuCompletesNarrativeAndCancelKeepsItRevealed(t *testing.T) {
 	configureMenuTestAssets(t)
 	s := &demoScene{
-		runtime: scene.NewRuntime(),
+		GameScene: scene.NewGameScene(),
 		battle: &democomponents.BattleController{
 			Phase:        democomponents.BattlePhaseCommandSelect,
 			CommandLines: []string{"* Beginning.$p5000$n* Ending.$e"},
@@ -37,21 +37,21 @@ func TestSubmenuCompletesNarrativeAndCancelKeepsItRevealed(t *testing.T) {
 		commandDialogueTurn: -1,
 		menuOptions:         map[string][]menuOption{"actButton": {{label: "Check", prototype: "check"}}},
 	}
-	s.runtime.Dialog.ShowAllChecker = s.dialogueXPressed
-	s.runtime.Dialog.AdvanceChecker = s.dialogueAdvancePressed
+	s.Dialog.ShowAllChecker = s.dialogueXPressed
+	s.Dialog.AdvanceChecker = s.dialogueAdvancePressed
 	s.updateDialogue(0)
-	if s.runtime.Dialog.RevealedAll() {
+	if s.Dialog.RevealedAll() {
 		t.Fatal("narrative must still be typing before entering the submenu")
 	}
 	s.openMenu()
-	if !s.menuActive || !s.runtime.Dialog.Active() || !s.runtime.Dialog.RevealedAll() {
+	if !s.menuActive || !s.Dialog.Active() || !s.Dialog.RevealedAll() {
 		t.Fatal("opening a submenu must instantly finish the narrative, including pauses")
 	}
 	s.updateDialogue(10 * time.Second)
 	s.input.justPress[ebiten.KeyX] = true
 	s.updateMenu()
 	s.updateDialogue(0)
-	if s.menuActive || !s.runtime.Dialog.Active() || !s.runtime.Dialog.RevealedAll() {
+	if s.menuActive || !s.Dialog.Active() || !s.Dialog.RevealedAll() {
 		t.Fatal("cancel must return to the fully revealed narrative without dismissing or restarting it")
 	}
 }
@@ -59,7 +59,7 @@ func TestSubmenuCompletesNarrativeAndCancelKeepsItRevealed(t *testing.T) {
 func TestUsedConsumablesDisappearAndStackCountsRefresh(t *testing.T) {
 	configureMenuTestAssets(t)
 	s := &demoScene{
-		runtime:              scene.NewRuntime(),
+		GameScene:            scene.NewGameScene(),
 		battle:               &democomponents.BattleController{Phase: democomponents.BattlePhaseCommandSelect},
 		inventory:            &democomponents.Inventory{Items: []democomponents.InventoryEntry{{Prototype: "spiderDonut", Count: 2}}},
 		prototypes:           components.NewBlueprintLibrary(os.DirFS("../../prototypes"), "."),
@@ -82,7 +82,7 @@ func TestUsedConsumablesDisappearAndStackCountsRefresh(t *testing.T) {
 	for remaining := 1; remaining >= 0; remaining-- {
 		s.openMenu()
 		s.confirmMenuChoice()
-		if s.inventory.Count("spiderDonut") != remaining || s.battle.Phase != democomponents.BattlePhasePlayerAction || !s.runtime.Dialog.Active() {
+		if s.inventory.Count("spiderDonut") != remaining || s.battle.Phase != democomponents.BattlePhasePlayerAction || !s.Dialog.Active() {
 			t.Fatal("confirming a consumable must consume exactly one and begin its action dialogue")
 		}
 		options := s.menuOptions["itemButton"]
@@ -92,7 +92,7 @@ func TestUsedConsumablesDisappearAndStackCountsRefresh(t *testing.T) {
 		if remaining == 0 && len(options) != 0 {
 			t.Fatal("the last consumed item must disappear from the item menu")
 		}
-		s.runtime.Dialog.Clear()
+		s.Dialog.Clear()
 		s.finishPlayerActionDialogue()
 		s.finishEnemyDialogue()
 		s.updateAttack(3 * time.Second)
@@ -111,7 +111,7 @@ func TestNonConsumableItemRemainsAfterUse(t *testing.T) {
 		item: &democomponents.Item{Name: "Key", Consumable: false},
 	}
 	s := &demoScene{
-		runtime:     scene.NewRuntime(),
+		GameScene:   scene.NewGameScene(),
 		battle:      &democomponents.BattleController{Phase: democomponents.BattlePhaseCommandSelect},
 		inventory:   &democomponents.Inventory{Items: []democomponents.InventoryEntry{{Prototype: "key", Count: 1}}},
 		buttonNames: []string{"itemButton"},

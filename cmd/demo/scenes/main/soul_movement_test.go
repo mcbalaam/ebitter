@@ -12,13 +12,13 @@ import (
 )
 
 func newArenaTestScene() *demoScene {
-	runtime := scene.NewRuntime()
+	gameScene := scene.NewGameScene()
 	return &demoScene{
-		runtime:        runtime,
+		GameScene:      gameScene,
 		battle:         &democomponents.BattleController{Phase: democomponents.BattlePhaseEnemyTurn},
 		soul:           &render.AnimatedIcon{},
 		soulController: &democomponents.SoulController{Speed: 180},
-		arena:          NewBattleBox(32, 250, 576, 140, runtime.Queues.Update),
+		arena:          NewBattleBox(32, 250, 576, 140, gameScene.Queues.Update),
 		input:          newDemoInput(),
 		soulX:          72, soulY: 453,
 	}
@@ -34,7 +34,7 @@ func TestEnemyTurnReturnsSoulToSquareArena(t *testing.T) {
 	s.input.pressed[ebiten.KeyArrowLeft] = true
 	for range 4 {
 		s.updateSoul(time.Second)
-		s.runtime.Queues.ExecuteUpdate(arenaResizeDuration / 4)
+		s.Queues.ExecuteUpdate(arenaResizeDuration / 4)
 		s.clampSoulToArena()
 		if s.soulX-8 < s.arena.corners[0].X+float64(s.arena.stroke) {
 			t.Fatal("shrinking arena must keep the entire soul inside its border")
@@ -50,7 +50,7 @@ func TestEnemyTurnReturnsSoulToSquareArena(t *testing.T) {
 func TestFreeSoulMovesImmediatelyStopsAndStaysInside(t *testing.T) {
 	s := newArenaTestScene()
 	s.updateSoul(0)
-	s.runtime.Queues.ExecuteUpdate(arenaResizeDuration)
+	s.Queues.ExecuteUpdate(arenaResizeDuration)
 	s.input.pressed[ebiten.KeyArrowRight] = true
 	s.updateSoul(100 * time.Millisecond)
 	if s.soulX != 338 || s.soulY != 320 {
@@ -78,7 +78,7 @@ func TestAttackPreservesSoulPositionAndCommandSelectRestoresBox(t *testing.T) {
 	s := newArenaTestScene()
 	original := s.arena.corners
 	s.updateSoul(0)
-	s.runtime.Queues.ExecuteUpdate(arenaResizeDuration)
+	s.Queues.ExecuteUpdate(arenaResizeDuration)
 	s.soulX, s.soulY = 330, 310
 	s.battle.SetPhase(democomponents.BattlePhaseAttack)
 	s.updateSoul(0)
@@ -87,7 +87,7 @@ func TestAttackPreservesSoulPositionAndCommandSelectRestoresBox(t *testing.T) {
 	}
 	s.battle.SetPhase(democomponents.BattlePhaseCommandSelect)
 	s.syncSoulMode()
-	s.runtime.Queues.ExecuteUpdate(arenaResizeDuration)
+	s.Queues.ExecuteUpdate(arenaResizeDuration)
 	if s.soulFreeMove || s.arena.corners != original {
 		t.Fatal("command selection must leave free movement and restore the menu box")
 	}

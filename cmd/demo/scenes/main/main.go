@@ -16,15 +16,24 @@ import (
 	"github.com/mcbalaam/ebitter/queues"
 	"github.com/mcbalaam/ebitter/render"
 	"github.com/mcbalaam/ebitter/scene"
+	"github.com/mcbalaam/ebitter/sequence"
 	"github.com/mcbalaam/ebitter/text"
 	"github.com/mcbalaam/ebitter/tween"
 )
 
 type demoScene struct {
-	runtime               *scene.Runtime
+	*scene.GameScene
+
+	cutscene              *sequence.Runner
+	cutsceneResume        democomponents.BattlePhase
+	cutsceneSpeaking      bool
+	uiHidden              bool
+	cutsceneUIWasHidden   bool
+	err                   error
 	camera                *engine.Camera
 	frame                 *ebiten.Image
 	preview               *ebiten.Image
+	gradient              *battleGradient
 	buttons               map[string]*components.Entity
 	buttonNames           []string
 	selectedButton        int
@@ -41,6 +50,8 @@ type demoScene struct {
 	commandDialogueTurn   int
 	enemyDialoguePending  bool
 	enemies               []*democomponents.EnemyController
+	enemyEntities         map[string]*components.Entity
+	actorMoves            map[actorPosition]struct{}
 	enemyAttackDurations  [][]time.Duration
 	attackRemaining       time.Duration
 	enemyBubble           *render.AnimatedIcon
@@ -161,27 +172,25 @@ func (b *BattleBox) Draw(_ *components.Entity, screen *ebiten.Image) {
 
 func NewDemoScene() (*demoScene, error) {
 	s := &demoScene{
-		runtime: scene.NewRuntime(), buttons: make(map[string]*components.Entity),
+		GameScene:           scene.NewGameScene(),
+		buttons:             make(map[string]*components.Entity),
 		buttonNames:         []string{"fightButton", "actButton", "itemButton", "mercyButton"},
 		input:               newDemoInput(),
 		commandDialogueTurn: -1,
 	}
 	s.camera = engine.NewCamera()
-	s.camera.SetZoomLimits(1, 10)
+	s.camera.SetZoomLimits(0.1, 10)
 	s.camera.SetEasing(tween.EaseOutExpo)
 	s.camera.SetViewport(640, 480)
 	s.camera.CenterOn(320, 240)
-	s.camera.SetZoom(1.3)
-	s.camera.SetUpdateQueue(s.runtime.Queues.Update)
+	s.camera.SetUpdateQueue(s.Queues.Update)
 	s.camera.SetSmooth(true)
-	s.camera.ZoomDuration(2 * time.Second)
-	s.camera.SetZoom(1)
-	if err := initDialogAudio(s.runtime.Dialog); err != nil {
+	if err := initDialogAudio(s.Dialog); err != nil {
 		return nil, fmt.Errorf("initialize battle audio: %w", err)
 	}
 	backgroundSkip := func() bool { return s.dialogueXPressed() }
-	s.runtime.Dialog.ShowAllChecker = backgroundSkip
-	s.runtime.Dialog.AdvanceChecker = func() bool { return s.dialogueAdvancePressed() }
+	s.Dialog.ShowAllChecker = backgroundSkip
+	s.Dialog.AdvanceChecker = func() bool { return s.dialogueAdvancePressed() }
 	previewFile, err := assetfs.FS.Open("media/sprites/preview.png")
 	if err != nil {
 		return nil, fmt.Errorf("open interface preview: %w", err)
@@ -204,8 +213,8 @@ func NewDemoScene() (*demoScene, error) {
 
 	box := components.NewEntity("battleBox")
 	box.Layer = queues.LayerArena
-	box.Queues = s.runtime.Queues
-	s.arena = NewBattleBox(32, 250, 576, 140, s.runtime.Queues.Update)
+	box.Queues = s.Queues
+	s.arena = NewBattleBox(32, 250, 576, 140, s.Queues.Update)
 	box.Add(s.arena)
 	box.Schedule()
 
@@ -217,7 +226,7 @@ func NewDemoScene() (*demoScene, error) {
 		if err != nil {
 			return nil, fmt.Errorf("load %s prototype: %w", button, err)
 		}
-		entity, err := blueprint.InstantiateWith(s.runtime.Signals, s.runtime.Queues)
+		entity, err := blueprint.InstantiateWith(s.Signals, s.Queues)
 		if err != nil {
 			return nil, fmt.Errorf("instantiate %s: %w", button, err)
 		}
@@ -290,6 +299,11 @@ func NewDemoScene() (*demoScene, error) {
 		FontName: "mars", ScaleX: 0.2, ScaleY: 0.2, FontHeight: 20, Color: color.White,
 	})
 	s.syncButtonSelection()
+	if s.battle.Intro != "" {
+		if err := s.startCutscene(s.battle.Intro, democomponents.BattlePhaseCommandSelect); err != nil {
+			return nil, fmt.Errorf("initialize battle intro: %w", err)
+		}
+	}
 	return s, nil
 }
 
@@ -304,22 +318,31 @@ func (s *demoScene) SetButtonActive(name string, active bool) error {
 	return nil
 }
 
-func (s *demoScene) Runtime() *scene.Runtime { return s.runtime }
-func (s *demoScene) Pause()                  { s.runtime.Queues.Pause() }
-func (s *demoScene) Resume()                 { s.runtime.Queues.Resume() }
+// Err exposes asynchronous scenario errors to the game's Update loop.
+func (s *demoScene) Err() error { return s.err }
 
 func (s *demoScene) Update(dt time.Duration) {
 	s.input.Update()
+	if s.err != nil {
+		return
+	}
+	if s.cutscene != nil {
+		s.Queues.ExecuteUpdate(dt)
+		s.updateCutscene(dt)
+		s.updatePhaseLabel()
+		s.Queues.ExecuteDelete()
+		return
+	}
 	s.updateAttack(dt)
 	s.updatePhaseLabel()
 	s.updateDialogue(dt)
 	s.updateSoul(dt)
-	s.runtime.Dialog.SetVisible(!s.menuActive)
-	s.runtime.Queues.ExecuteUpdate(dt)
+	s.Dialog.SetVisible(!s.menuActive)
+	s.Queues.ExecuteUpdate(dt)
 	if s.soulFreeMove {
 		s.clampSoulToArena()
 	}
-	s.runtime.Queues.ExecuteDelete()
+	s.Queues.ExecuteDelete()
 }
 
 func (s *demoScene) updatePhaseLabel() {
@@ -411,21 +434,30 @@ func (s *demoScene) Draw(screen *ebiten.Image) {
 		s.frame = ebiten.NewImage(screen.Bounds().Dx(), screen.Bounds().Dy())
 	}
 	s.frame.Fill(color.Black)
+	if s.gradient != nil {
+		s.gradient.Draw(s.frame)
+	}
 	s.drawEnemyBubble(s.frame)
-	s.runtime.Queues.ExecuteDraw(s.frame)
-	s.drawMenu(s.frame)
-	if s.preview != nil {
-		op := &ebiten.DrawImageOptions{}
-		op.ColorScale.ScaleAlpha(0.3)
-		s.frame.DrawImage(s.preview, op)
+	if s.uiHidden {
+		s.Queues.ExecuteDrawExcept(s.frame, queues.LayerArena, queues.LayerUI)
+	} else {
+		s.Queues.ExecuteDraw(s.frame)
 	}
-	if s.soulVisible() {
-		s.soul.Draw(s.frame, s.soulX-8, s.soulY-8, 1, 1, 0)
+	if !s.uiHidden {
+		s.drawMenu(s.frame)
+		if s.preview != nil {
+			op := &ebiten.DrawImageOptions{}
+			op.ColorScale.ScaleAlpha(0.3)
+			s.frame.DrawImage(s.preview, op)
+		}
+		if s.soulVisible() {
+			s.soul.Draw(s.frame, s.soulX-8, s.soulY-8, 1, 1, 0)
+		}
+		if s.phaseLabel != nil {
+			s.phaseLabel.Draw(s.frame)
+		}
+		s.drawPlayerStatus(s.frame)
 	}
-	if s.phaseLabel != nil {
-		s.phaseLabel.Draw(s.frame)
-	}
-	s.drawPlayerStatus(s.frame)
 	s.camera.Apply(screen, func(target *ebiten.Image, ox, oy float64) {
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Translate(ox, oy)
